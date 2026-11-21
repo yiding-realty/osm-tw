@@ -14,6 +14,9 @@ RIVER_OK = ('臺南運河', '安平港', '安平舊港', '鹽水溪', '竹溪', 
             '愛河', '前鎮河', '後勁溪', '幸福川', '高屏溪', '鳳山溪', '典寶溪')  # 景觀河川（Allen 2026-10-23 指定）
 DRAIN = ('排水', '大排', '圳', '溝', '渠', '涵')
 PUBLIC = re.compile(r'國立|市立|縣立|^臺南市|^高雄市')
+# 無名車行道路（土管查詢「現況有路」判斷用，放在 u 欄，不影響 w 欄具名道路）
+UNNAMED = ('residential', 'service', 'unclassified', 'living_street', 'track', 'road', 'tertiary', 'secondary', 'primary', 'trunk',
+            'tertiary_link', 'secondary_link', 'primary_link', 'trunk_link', 'motorway', 'motorway_link')
 HIDE = ('cycleway', 'footway', 'path', 'bridleway', 'steps', 'proposed', 'corridor', 'platform', 'elevator', 'raceway')
 
 POINTFIX = []  # 已不存在的點狀地物（由 corrections.json 載入）
@@ -218,6 +221,7 @@ class H(osmium.SimpleHandler):
     def __init__(self):
         super().__init__()
         self.roads = []   # (name, [(lon,lat),...])
+        self.uroads = []  # (highway, [(lon,lat),...]) 無名車行道路
         self.lines = []   # (kind, coords)  河川線
         self.polys = []   # (kind, [ring,...])
         self.addrs = []   # (street, no, lon, lat)
@@ -256,6 +260,8 @@ class H(osmium.SimpleHandler):
                 nm = fx['to']
         if hw and nm and hw not in HIDE and not (hw == 'pedestrian' and t.get('area') == 'yes') and len(pts) > 1:  # 自行車道、步道、預定線不算道路
             self.roads.append((nm, pts))
+        elif hw in UNNAMED and not nm and len(pts) > 1 and t.get('area') != 'yes':
+            self.uroads.append((hw, pts))
         if t.get('waterway') in ('river', 'canal', 'stream') and len(pts) > 1 and not underground(t):
             key = 'way/' + str(w.id)
             if CORR.get(key, None) == '' :
@@ -362,7 +368,7 @@ def bbox(pts):
 def main(src, dst):
     h = H()
     h.apply_file(src, locations=True, idx='flex_mem')
-    print('roads', len(h.roads), 'lines', len(h.lines), 'polys', len(h.polys), 'points', len(h.points), 'addrs', len(h.addrs), 'env', len(h.env), flush=True)
+    print('roads', len(h.roads), 'uroads', len(h.uroads), 'lines', len(h.lines), 'polys', len(h.polys), 'points', len(h.points), 'addrs', len(h.addrs), 'env', len(h.env), flush=True)
     # 無名稱的河川面（riverbank 等）：借用落在面內的有名稱河川線的名字（例：鹽水溪）
     def pip(x, y, ring):
         c = False
@@ -395,6 +401,13 @@ def main(src, dst):
         for i, j in cells_of(x0, y0, x1, y1):
             for part in clip_line(pts, ebox(i, j)):
                 C[(i, j)]['w'].append([nm, part])
+    for hw, pts in h.uroads:
+        x0, y0, x1, y1 = bbox(pts)
+        if not inb(x0, y0, x1, y1):
+            continue
+        for i, j in cells_of(x0, y0, x1, y1):
+            for part in clip_line(pts, ebox(i, j)):
+                C[(i, j)].setdefault('u', []).append([hw, part])
     for k, pts, lid, lnm in h.lines:
         x0, y0, x1, y1 = bbox(pts)
         if not inb(x0, y0, x1, y1):

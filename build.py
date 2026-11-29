@@ -256,7 +256,9 @@ class H(osmium.SimpleHandler):
         if nm == '西藏街(圖博街)':  # Allen 2026-11-11：Google/國土只標西藏街
             nm = '西藏街'
         for fx in ROADFIX:
-            if nm == fx['from'] and any(abs(p[0] - fx['at'][0]) < 0.00006 and abs(p[1] - fx['at'][1]) < 0.00006 for p in pts):
+            # 預設：節點落在 at 約 6 公尺內；有 r（公尺）時，範圍內同名路段全部改名（OSM 常把同一條巷切成好幾段）
+            tl = fx['r'] / 111000.0 if 'r' in fx else 0.00006; tg = tl / math.cos(math.radians(fx['at'][1])) if 'r' in fx else 0.00006
+            if nm == fx['from'] and any(abs(p[0] - fx['at'][0]) < tg and abs(p[1] - fx['at'][1]) < tl for p in pts):
                 nm = fx['to']
         if hw and nm and hw not in HIDE and not (hw == 'pedestrian' and t.get('area') == 'yes') and len(pts) > 1:  # 自行車道、步道、預定線不算道路
             self.roads.append((nm, pts))
